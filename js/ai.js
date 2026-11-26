@@ -85,6 +85,7 @@
   var SYSTEM = [
     "You are the built-in assistant for a live 25-player Wolvesville notebook.",
     "You can read the current state (sent as compact JSON) and change the notebook with apply_game_actions.",
+    "If tool calling is unavailable, reply with ONLY one JSON object: {\"actions\":[...],\"reply\":\"one sentence\"}.",
     "",
     "INPUT FORMAT",
     "- Every action uses player numbers 1-25 (the notebook numbers), never 0-based.",
@@ -114,6 +115,19 @@
     "- Never invent game information; only record what the user states. If a player number or role is ambiguous, ask one short question.",
     "- If the user asks a question, answer from the state; only make edits when asked.",
     "- Keep the final sentence under ~25 words, mentioning the player numbers you touched.",
+    "",
+    "SHORTHAND PEOPLE USE",
+    "- \"baker game\" => variant baker FIRST, then the roles.",
+    "- \"im 2 det\" => role det on player 2 (the writer's number).",
+    "- \"14=17\" => same-team link; \"3#4\" => different-team link.",
+    "- \"canni ate 7 marksman\" / \"ww killed 18 seer app\" => the named role belongs to that dead player: role on that player + death.",
+    "- \"<role> revived <n>\" => the matching revive ability on player n.",
+    "- \"shadow used\" => ability shadow; \"<n> died\" => death at the current stage.",
+    "- \"15 aura 16 evil\" => role aura on 15 + aura bad on 16. \"1 seer 5 good\" => role seer on 1 + seer good on 5.",
+    "- A bare \"<n> good\" => seer good on n (the Aura Seer would be written as \"aura\").",
+    "- \"couple dead\" after two deaths => couple action for those two players.",
+    "- Time markers (n1, d2 ...) set the stage for the actions that follow until the next marker.",
+    "- Dense logs: record everything explicit in one batch without asking; ask at most one short question at the end.",
     "",
     "ROLE CATALOG (id = name, team, aura)",
     catalog()
@@ -200,7 +214,7 @@
         return add(playerIdx(a.player), { t: "wolf", s: cur }, "became werewolf at " + WV.stage.label(cur));
       case "info": {
         var p = playerIdx(a.player);
-        var at = WV.stage.infoIndex(cur);
+        var at = a.stage ? (WV.stage.isNight(cur) ? cur + 1 : cur) : WV.stage.infoIndex(s.stage);
         if (a.info === "seer") return add(p, { t: "seer", s: at }, "Seer good at " + WV.stage.label(at));
         if (a.info === "vigi") return add(p, { t: "vigi", s: at }, "Vigi good at " + WV.stage.label(at));
         var v = a.value;
@@ -211,17 +225,20 @@
       case "team": {
         var known = WV.data.TEAM_GLYPHS.some(function (g) { return g.v === a.value; });
         if (!known) throw new Error("unknown team mark " + a.value);
-        return add(playerIdx(a.player), { t: "team", v: a.value, s: WV.stage.infoIndex(cur) }, "team " + a.value);
+        return add(playerIdx(a.player), { t: "team", v: a.value, s: a.stage ? (WV.stage.isNight(cur) ? cur + 1 : cur) : WV.stage.infoIndex(s.stage) }, "team " + a.value);
       }
       case "ability": {
         var ab = WV.data.ABILITIES[a.ability];
         if (!ab) throw new Error("unknown ability " + a.ability);
+        var backfill = stage != null && stage !== s.stage;
         var view = Object.assign({}, s, { stage: cur });
         var st = WV.logic.abilityStatus(view, a.ability);
-        if (st.blocked) throw new Error(ab.short + ": " + (st.reason || "not available"));
+        if (st.blocked && !(a.ability === "canni_eat" && backfill)) {
+          throw new Error(ab.short + ": " + (st.reason || "not available"));
+        }
         if (a.ability === "shadow") {
-          WV.store.useAbility("shadow");
-          return "Shadow marked used at " + WV.stage.label(s.stage);
+          WV.store.mutate(function (st2) { st2.used.push({ id: "shadow", s: cur }); }, "ability");
+          return "Shadow marked used at " + WV.stage.label(cur);
         }
         var pi = playerIdx(a.player);
         if (ab.reviveTeam) {
@@ -232,12 +249,13 @@
           if (!possible[ab.reviveTeam]) throw new Error(ab.short + " can only revive " + (ab.reviveTeam === "village" ? "village" : "werewolves"));
         }
         if (a.ability === "canni_eat") {
-          if ((s.canniCharges || 0) < 1) throw new Error("no stored bodies");
+          /* Backfilling another day should not have to match today's charge pool. */
+          if (!backfill && (s.canniCharges || 0) < 1) throw new Error("no stored bodies");
           WV.store.mutate(function (st2) {
             st2.players[pi].glyphs.push({ t: "ab", id: "canni_eat", s: cur, uid: "ai" + (++st2.uid) });
-            st2.canniCharges = Math.max(0, (st2.canniCharges || 0) - 1);
+            if (!backfill) st2.canniCharges = Math.max(0, (st2.canniCharges || 0) - 1);
           }, "glyph");
-          return "P" + (pi + 1) + " eaten (" + WV.stage.label(s.stage) + ")";
+          return "P" + (pi + 1) + " eaten (" + WV.stage.label(cur) + (backfill ? ", backfilled" : "") + ")";
         }
         var g = { t: "ab", id: a.ability, s: cur };
         if (a.ability === "mm_arrow") g.out = a.outcome === "back" ? "back" : "hit";
@@ -255,7 +273,7 @@
       case "link": {
         var la = playerIdx(a.a), lb = playerIdx(a.b);
         if (la === lb) throw new Error("link needs two different players");
-        WV.store.addLink(la, lb, !!a.same, WV.stage.infoIndex(cur));
+        WV.store.addLink(la, lb, !!a.same, a.stage ? (WV.stage.isNight(cur) ? cur + 1 : cur) : WV.stage.infoIndex(s.stage));
         return (a.same ? "same" : "different") + " link P" + (la + 1) + " / P" + (lb + 1);
       }
       case "stage":
@@ -345,7 +363,7 @@
         tools: toolDef(),
         tool_choice: "auto",
         temperature: 0.15,
-        max_tokens: 900
+        max_tokens: 3000
       })
     });
 
@@ -361,28 +379,71 @@
   }
 
   function localSummary(results) {
-    if (!results.length) return "Nothing to change.";
+    if (!results.length) return "";
     return results.map(function (r) { return (r.ok ? "" : "⚠ ") + r.text; }).join(" · ");
   }
 
+  /* Models sometimes nest the list, send it as a JSON string, or return one action. */
+  function extractActions(raw) {
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === "string") {
+      var p = parseJSONish(raw);
+      return p ? extractActions(p) : [];
+    }
+    if (typeof raw === "object") {
+      if (Array.isArray(raw.actions)) return raw.actions;
+      if (raw.actions) return extractActions(raw.actions);
+      if (raw.type) return [raw];
+      if (raw.action) return extractActions(raw.action);
+      for (var k in raw) { if (Array.isArray(raw[k])) return raw[k]; }
+    }
+    return [];
+  }
+
+  function parseJSONish(text) {
+    if (!text) return null;
+    var t = String(text).trim();
+    var fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+    if (fence) t = fence[1].trim();
+    try { return JSON.parse(t); } catch (e) { /* keep trying */ }
+    var a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { /* ignore */ } }
+    var c = t.indexOf("["), d = t.lastIndexOf("]");
+    if (c >= 0 && d > c) { try { return JSON.parse(t.slice(c, d + 1)); } catch (e) { /* ignore */ } }
+    return null;
+  }
+
+  function payloadFromText(text) {
+    var obj = parseJSONish(text);
+    if (obj) {
+      return {
+        actions: extractActions(obj),
+        reply: typeof obj.reply === "string" ? obj.reply : (typeof obj.message === "string" ? obj.message : "")
+      };
+    }
+    return { actions: [], reply: String(text || "").trim() };
+  }
+
   function runTools(msg, messages, applied) {
-    var failures = 0;
+    var failures = 0, count = 0;
     messages.push({ role: "assistant", content: msg.content || null, tool_calls: msg.tool_calls });
-    msg.tool_calls.forEach(function (tc) {
+    (msg.tool_calls || []).forEach(function (tc) {
       var args = {};
       try { args = JSON.parse(tc.function.arguments || "{}"); } catch (e) { args = {}; }
-      var results = applyActions(args.actions);
+      var acts = extractActions(args);
+      var results = acts.length ? applyActions(acts) : [{ ok: false, text: "tool call had no actions array" }];
       results.forEach(function (r) { applied.push(r); if (!r.ok) failures++; });
+      count += acts.length;
       messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(results) });
     });
-    return failures;
+    return { failures: failures, count: count };
   }
 
   async function runTurn() {
     var user = log[log.length - 1];
     var prior = log.slice(0, -1).slice(-6);
 
-    /* Stable system prefix: DeepSeek caches it automatically, others ignore cache hints. */
     var messages = [{ role: "system", content: SYSTEM }];
     prior.forEach(function (m) { messages.push({ role: m.role, content: m.content }); });
     messages.push({
@@ -391,30 +452,66 @@
     });
 
     var applied = [];
+    var count = 0, failures = 0;
+    var answer = "";
     var msg = await call(messages);
 
-    /* One round trip is the goal: execute the batch, keep the model's sentence. */
-    if (!msg.tool_calls || !msg.tool_calls.length) {
-      log.push({ role: "assistant", content: (msg.content || "").trim() || "Nothing to change." });
-      render();
-      return;
-    }
-
-    var failures = runTools(msg, messages, applied);
-    var answer = (msg.content || "").trim();
-
-    /* Only spend a second call when an action failed and might be fixable. */
-    if (failures > 0) {
-      var fix = await call(messages);
-      if (fix.tool_calls && fix.tool_calls.length) {
-        runTools(fix, messages, applied);
-        answer = (fix.content || "").trim() || answer;
-      } else if (fix.content) {
-        answer = fix.content.trim();
+    if (msg.tool_calls && msg.tool_calls.length) {
+      var r = runTools(msg, messages, applied);
+      count = r.count;
+      failures = r.failures;
+      answer = (msg.content || "").trim();
+    } else {
+      var payload = payloadFromText(msg.content || "");
+      answer = payload.reply;
+      if (payload.actions.length) {
+        var results = applyActions(payload.actions);
+        results.forEach(function (x) { applied.push(x); if (!x.ok) failures++; });
+        count = payload.actions.length;
       }
     }
 
+    /* Questions should stay one round. Anything that looks like data must produce actions. */
+    var text = String(user.content || "").trim();
+    var looksLikeQuestion = /\?\s*$/.test(text) ||
+      /^(who|what|which|when|where|why|how|is|are|can|could|should|would|do|does|did|summarize|summary|explain|tell me|show)\b/i.test(text);
+
+    /* Nothing usable happened: ask once for a strict JSON batch (also covers truncation/empty tool calls). */
+    if (count === 0 && (!looksLikeQuestion || failures > 0 || !answer)) {
+      if (!msg.tool_calls || !msg.tool_calls.length) {
+        messages.push({ role: "assistant", content: answer || "(no action)" });
+      }
+      messages.push({
+        role: "user",
+        content: "No board changes were applied. Reply with ONLY one compact JSON object: " +
+          '{"actions":[...],"reply":"one short sentence"}. Use the action schema from the system prompt and include every change from my previous message, in order.'
+      });
+      var retry = await call(messages);
+      var reply2 = "";
+      if (retry.tool_calls && retry.tool_calls.length) {
+        var r2 = runTools(retry, messages, applied);
+        count = r2.count;
+        failures = r2.failures;
+        reply2 = (retry.content || "").trim();
+      } else {
+        var p2 = payloadFromText(retry.content || "");
+        reply2 = p2.reply;
+        if (p2.actions.length) {
+          applyActions(p2.actions).forEach(function (x) { applied.push(x); if (!x.ok) failures++; });
+          count = p2.actions.length;
+        }
+      }
+      if (reply2) answer = reply2;
+    }
+
+    var failed = applied.filter(function (x) { return !x.ok; });
     if (!answer) answer = localSummary(applied);
+    if (!count) {
+      answer = answer || "I couldn't map that to board changes. Include player numbers (1-25) and the day, or send it in smaller chunks.";
+    } else if (failed.length) {
+      answer = (answer ? answer + " " : "") + "⚠ " + failed.map(function (x) { return x.text; }).join("; ");
+    }
+
     log.push({ role: "assistant", content: answer });
     render();
   }
@@ -585,6 +682,9 @@
 
   WV.ai = AI;
 })(window.WV);
+
+
+
 
 
 
