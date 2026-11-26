@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wolvesville 25 &mdash; Player Notebook</title>
+<meta name="description" content="Live 25-player Wolvesville notebook. Drag role glyphs, record aura/seer/vigi checks, track abilities and get AI help.">
+<meta name="theme-color" content="#0b0912">
+<link rel="icon" href="assets/roles/alpha.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img class="brand-icon" src="assets/roles/alpha.svg" alt="">
+    <div class="brand-text">
+      <h1>Wolvesville <span>25</span></h1>
+      <p>25-player notebook</p>
+    </div>
+  </div>
+
+  <div class="stagebar" id="stagebar">
+    <button class="icon-btn" id="prevStage" title="Previous stage (&lt;)">&#8249;</button>
+    <div class="stage-pill" id="stagePill">
+      <span class="phase" id="phaseLabel">NIGHT</span>
+      <strong id="stageLabel">N1</strong>
+    </div>
+    <button class="icon-btn next" id="nextStage" title="Next stage (&gt;)">&#8250;</button>
+  </div>
+
+  <div class="top-actions">
+    <button class="icon-btn ai-open" id="btnAI" title="AI assistant — can edit the board for you">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l1.9 5.6 5.7 1.9-5.7 1.9L12 17.7l-1.9-5.7-5.7-1.9 5.7-1.9z" fill="currentColor"/><path d="M19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" opacity=".7"/></svg>
+    </button>
+    <button class="icon-btn" id="btnThemeHead" title="Toggle light / dark">&#9789;</button>
+    <button class="icon-btn" id="btnHelp" title="How it works">?</button>
+  </div>
+</header>
+
+<main class="layout">
+
+  <section class="board-wrap">
+    <div class="board" id="board" aria-label="Player grid"></div>
+    <div class="board-legend">
+      <span class="lg"><i class="dot alive"></i>alive</span>
+      <span class="lg"><i class="dot dead"></i>dead</span>
+      <span class="lg"><i class="dot conflicted"></i>conflict</span>
+      <span class="lg"><i class="dot ghost"></i>auto / derived</span>
+      <span class="lg hint">drag or click a glyph &rarr; click a player &middot; right-click a glyph to remove</span>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="side-scroll">
+
+      <section class="panel">
+        <button class="panel-head" data-collapse="session">
+          <span class="panel-title">Session</span><span class="caret"></span>
+        </button>
+        <div class="panel-body" id="body-session">
+
+          <div class="field">
+            <label class="field-label">25<sup>th</sup> role</label>
+            <div class="seg" id="variantSeg">
+              <button data-v="preacher" class="on">Preacher</button>
+              <button data-v="baker">Baker</button>
+            </div>
+            <p class="field-note">Swaps preacher &harr; baker glyphs in place.</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Stage</label>
+            <div class="stage-row">
+              <button class="icon-btn" id="prevStageSide" title="Previous stage">&#8249;</button>
+              <div class="stage-mini" id="stageMini">
+                <strong>N1</strong><span>night</span>
+              </div>
+              <button class="icon-btn next" id="nextStageSide" title="Next stage">&#8250;</button>
+            </div>
+            <p class="field-note">Advancing resolves kills and steps the phase.</p>
+          </div>
+
+          <div class="toggle-row">
+            <button class="toggle" id="btnHighlight"><i></i><span>Highlight roleless</span></button>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn" id="btnUndo" title="Ctrl+Z">Undo</button>
+            <button class="btn" id="btnExport">Export</button>
+            <button class="btn" id="btnImport">Import</button>
+            <input type="file" id="importFile" accept="application/json" hidden>
+            <button class="btn danger" id="btnReset">Reset</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="glyphPanel">
+        <button class="panel-head" data-collapse="glyphs">
+          <span class="panel-title">Glyphs</span>
+          <span class="panel-hint" id="rolesCount">0 / 25</span><span class="caret"></span>
+        </button>
+        <div class="panel-body" id="body-glyphs">
+          <div class="tabs" id="glyphTabs">
+            <button data-tab="roles" class="on">Roles</button>
+            <button data-tab="info">Info</button>
+            <button data-tab="abilities">Abilities</button>
+            <button data-tab="status">Status</button>
+            <button data-tab="teams">Teams</button>
+          </div>
+          <div class="tabpane" id="glyphPane"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <button class="panel-head" data-collapse="links">
+          <span class="panel-title">Detective links</span>
+          <span class="panel-hint" id="linksCount">0</span><span class="caret"></span>
+        </button>
+        <div class="panel-body" id="body-links">
+          <div class="link-list" id="link-list"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <button class="panel-head" data-collapse="deductions">
+          <span class="panel-title">Deductions</span>
+          <span class="panel-hint" id="deductionsHint"></span><span class="caret"></span>
+        </button>
+        <div class="panel-body" id="body-deductions">
+          <div class="counts" id="roleCounts"></div>
+          <div class="deductions" id="deductions"></div>
+        </div>
+      </section>
+
+    </div>
+  </aside>
+</main>
+
+<aside class="ai-drawer" id="aiDrawer" aria-label="AI assistant">
+  <div class="ai-head">
+    <div class="ai-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l1.9 5.6 5.7 1.9-5.7 1.9L12 17.7l-1.9-5.7-5.7-1.9 5.7-1.9z" fill="currentColor"/></svg>
+      <span>Assistant</span>
+    </div>
+    <div class="ai-head-actions">
+      <button type="button" class="icon-btn tiny" id="aiSettingsBtn" title="API settings">&#9881;</button>
+      <button type="button" class="icon-btn tiny" id="aiClose" title="Close">&times;</button>
+    </div>
+  </div>
+
+  <div class="ai-settings" id="aiSettings">
+    <p class="ai-intro">AI is optional. Paste an OpenRouter key to let the assistant edit the board. It stays in this browser and is sent only to openrouter.ai.</p>
+    <label>OpenRouter API key
+      <input type="password" id="aiKey" placeholder="sk-or-v1-..." autocomplete="off" spellcheck="false">
+    </label>
+    <label>Model
+      <input type="text" id="aiModel" spellcheck="false">
+    </label>
+    <div class="ai-presets">
+      <button type="button" data-model="nvidia/nemotron-3.5-lightning:free">Nemotron Lightning · free</button>
+      <button type="button" data-model="nvidia/nemotron-3.5-lightning">Nemotron Lightning</button>
+      <button type="button" data-model="deepseek/deepseek-v4.1-flash-1017:floor">DeepSeek Flash :floor</button>
+    </div>
+    <div class="ai-set-actions">
+      <button type="button" class="btn primary" id="aiSaveKey">Save</button>
+      <button type="button" class="btn" id="aiForget">Forget key</button>
+      <a class="ai-getkey" href="https://openrouter.ai/keys" target="_blank" rel="noopener">get a key</a>
+    </div>
+  </div>
+
+  <div class="ai-log" id="aiLog"></div>
+  <div class="ai-chips" id="aiChips"></div>
+  <form class="ai-form" id="aiForm">
+    <textarea id="aiInput" rows="1" placeholder="Tell the assistant what changed…"></textarea>
+    <button class="ai-send" type="submit" title="Send (Enter)">&#8593;</button>
+  </form>
+  <div class="ai-foot">
+    <span id="aiStatus">Ready</span>
+    <span id="aiKeyState">no key</span>
+  </div>
+</aside>
+
+<div class="toasts" id="toasts"></div>
+<div class="arm-hint" id="armHint" hidden></div>
+
+<dialog id="detDialog" class="dlg">
+  <form method="dialog" class="dlg-inner" id="detForm">
+    <h2>Detective check</h2>
+    <p class="dlg-sub" id="detStage"></p>
+    <div class="dlg-grid">
+      <label>First player
+        <select id="detA"></select>
+      </label>
+      <label>Second player
+        <select id="detB"></select>
+      </label>
+    </div>
+    <div class="seg wide" id="detResult">
+      <button type="button" data-same="1" class="on">Same team&nbsp; =</button>
+      <button type="button" data-same="0">Different team&nbsp; #</button>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Add link</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="playerDialog" class="dlg wide">
+  <div class="dlg-inner" id="playerInner"></div>
+</dialog>
+
+<dialog id="mmDialog" class="dlg">
+  <form method="dialog" class="dlg-inner">
+    <h2>Marksman arrow</h2>
+    <p class="dlg-sub" id="mmSub"></p>
+    <div class="mm-choices">
+      <button type="button" class="btn mm-hit" data-out="hit">
+        <b>Hit</b><span>Target dies</span>
+      </button>
+      <button type="button" class="btn mm-back" data-out="back">
+        <b>Backfire</b><span>Marksman dies &middot; target confirmed village</span>
+      </button>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="btn" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDialog" class="dlg">
+  <form method="dialog" class="dlg-inner">
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p class="dlg-sub" id="confirmText"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="button" class="btn danger" id="confirmYes">Reset</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="helpDialog" class="dlg wide">
+  <div class="dlg-inner">
+    <h2>How it works</h2>
+    <ul class="help-list">
+      <li><b>Place glyphs</b> by dragging them onto a player, or click a glyph then click a player. Right-click a placed glyph to remove it.</li>
+      <li><b>Free icons</b> are unlimited; role glyphs may be used more than once but duplicates are flagged. Taken roles are highlighted in the sidebar.</li>
+      <li><b>Info glyphs</b> remember the day they were learned. Role &gt; team &gt; aura is shown on the tile &mdash; looking at the player opens everything.</li>
+      <li><b>Aura is per role, not per team</b>: good for most villagers, unknown for Vigilante / Medium / Marksman / Conjuror / Beast Hunter / Alpha / Wolf Summoner / every solo role, evil for Wolf Fluencer / Shadow Wolf / Guardian Wolf / Wolf Seer. An aura check narrows the role pool; a bad aura means a real werewolf.</li>
+      <li><b>Seer good and Vigi good</b> are separate village checks. Neither is an aura result.</li>
+      <li><b>Werewolf (became)</b> is not one of the 25 role slots: use it when the Cursed turns or the Wolf Seer resigns. It marks a plain wolf, shows the stage, and feeds team logic (Cursed is treated as turned).</li>
+      <li><b>Assistant</b> (star, top-right): chat edits the board (&ldquo;P4 is Seer&rdquo;, &ldquo;P9 aura bad on D2&rdquo;, &ldquo;advance stage&rdquo;). Paste an OpenRouter key in its settings &mdash; it stays local. Default: <code>nvidia/nemotron-3.5-lightning:free</code>; DeepSeek Flash is a preset.</li>
+      <li><b>Detective</b> adds <b>=</b> / <b>#</b> links coloured by day and propagates team glyphs across every connection.</li>
+      <li><b>Ability glyphs</b> enforce their limits, dim when the owner is known dead, and record the stage. Green = village, red = werewolf / solo, grey = shared vote protection. Kill abilities add a death when you advance the stage.</li>
+      <li><b>Marksman arrow</b> asks for hit or backfire: a hit kills the target, a backfire kills the marksman and confirms the target as village. <b>Medium / Summoner revives</b> can only revive a dead player of their own team.</li>
+      <li><b>Deductions</b> uses the fact that all 25 roles are unique: forced roles and auto &ldquo;non-village&rdquo; calls are shown as dashed ghost glyphs.</li>
+      <li><b>Cursed</b> is good while unturned and a werewolf after turning. Toggle the turn in the player panel; the solver treats an unturned candidate as fitting either aura.</li>
+      <li><b>Keys</b>: <kbd>&gt;</kbd> next stage, <kbd>&lt;</kbd> previous, <kbd>Esc</kbd> cancel, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo.</li>
+    </ul>
+    <div class="dlg-actions">
+      <button type="button" class="btn primary" data-close>Got it</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="js/data.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/store.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
+
+
