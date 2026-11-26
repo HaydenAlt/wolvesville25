@@ -8,6 +8,7 @@
   var API = "https://openrouter.ai/api/v1/chat/completions";
 
   var log = [];          /* {role:'user'|'assistant', content} */
+  var trace = [];        /* raw request/response pairs for the debug download */
   var busy = false;
   var key = "";
   var model = DEFAULT_MODEL;
@@ -348,32 +349,53 @@
   /* ------------------------------------------------------------------ */
   /* OpenRouter                                                          */
   /* ------------------------------------------------------------------ */
+  function redact(value) {
+    try {
+      return JSON.parse(JSON.stringify(value).replace(/sk-or-[A-Za-z0-9._:-]+/g, "sk-or-REDACTED"));
+    } catch (e) { return value; }
+  }
+
+  function recordTrace(entry) {
+    trace.push(entry);
+    if (trace.length > 8) trace.shift();
+  }
+
   async function call(messages) {
-    var res = await fetch(API, {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer " + key,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://wolvesville25.local",
-        "X-Title": "Wolvesville 25 Notebook"
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: messages,
-        tools: toolDef(),
-        tool_choice: "auto",
-        temperature: 0.15,
-        max_tokens: 3000
-      })
-    });
+    var body = {
+      model: model,
+      messages: messages,
+      tools: toolDef(),
+      tool_choice: "auto",
+      temperature: 0.15,
+      max_tokens: 3000
+    };
+    var res;
+    try {
+      res = await fetch(API, {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + key,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://wolvesville25.local",
+          "X-Title": "Wolvesville 25 Notebook"
+        },
+        body: JSON.stringify(body)
+      });
+    } catch (e) {
+      recordTrace({ at: new Date().toISOString(), model: model, request: redact(body), networkError: String(e && e.message || e) });
+      throw e;
+    }
 
     var text = await res.text();
     var data;
     try { data = JSON.parse(text); } catch (e) { data = null; }
+
     if (!res.ok) {
+      recordTrace({ at: new Date().toISOString(), model: model, status: res.status, request: redact(body), responseText: text.slice(0, 4000) });
       var msg = data && data.error ? (data.error.message || data.error) : text.slice(0, 300);
       throw new Error("OpenRouter " + res.status + ": " + msg);
     }
+    recordTrace({ at: new Date().toISOString(), model: model, status: res.status, request: redact(body), response: redact(data) });
     if (!data || !data.choices || !data.choices[0]) throw new Error("Empty response from OpenRouter");
     return data.choices[0].message;
   }
@@ -507,13 +529,46 @@
     var failed = applied.filter(function (x) { return !x.ok; });
     if (!answer) answer = localSummary(applied);
     if (!count) {
-      answer = answer || "I couldn't map that to board changes. Include player numbers (1-25) and the day, or send it in smaller chunks.";
+      answer = (answer ? answer + " " : "") +
+        "No board changes were applied. Use the ⇩ log button if this keeps happening (no key is included).";
     } else if (failed.length) {
       answer = (answer ? answer + " " : "") + "⚠ " + failed.map(function (x) { return x.text; }).join("; ");
     }
 
     log.push({ role: "assistant", content: answer });
     render();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* debug log export                                                    */
+  /* ------------------------------------------------------------------ */
+  function buildLog() {
+    var state = null;
+    try { state = JSON.parse(snap()); } catch (e) { state = null; }
+    return {
+      app: "Wolvesville 25",
+      exportedAt: new Date().toISOString(),
+      page: location.href,
+      model: model,
+      endpoint: API,
+      note: "The OpenRouter API key is never included. Requests show messages and tools only.",
+      systemPrompt: SYSTEM,
+      chat: log,
+      traces: trace,
+      state: state
+    };
+  }
+
+  function downloadLog() {
+    var text = JSON.stringify(buildLog(), null, 2);
+    var blob = new Blob([text], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "wolvesville25-ai-log-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+    status("Log downloaded", "ok");
   }
 
   /* ------------------------------------------------------------------ */
@@ -584,7 +639,7 @@
       await runTurn();
       status("Ready", "ok");
     } catch (e) {
-      log.push({ role: "assistant", content: "⚠ " + (e.message || String(e)) });
+      log.push({ role: "assistant", content: "⚠ " + (e.message || String(e)) + " — use the ⇩ log button for details." });
       status("Request failed", "warn");
       render();
     } finally {
@@ -616,6 +671,7 @@
         if ($("aiDrawer").classList.contains("open")) close(); else open();
       });
       $("aiClose").addEventListener("click", close);
+      $("aiDownload").addEventListener("click", downloadLog);
       $("aiSettingsBtn").addEventListener("click", function () {
         $("aiSettings").hidden = !$("aiSettings").hidden;
       });
@@ -677,7 +733,8 @@
     close: close,
     toggle: function () { if ($("aiDrawer").classList.contains("open")) close(); else open(); },
     _apply: applyActions,
-    _snap: snap
+    _snap: snap,
+    _log: buildLog
   };
 
   WV.ai = AI;
